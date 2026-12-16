@@ -1,0 +1,1 @@
+DJANGO_SECRET_KEY='django-insecure-wpww3whcb6@qs484w^q)()xi(d^tk$67)8^uu&(6kpw8@yd!y%'
