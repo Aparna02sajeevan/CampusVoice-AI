@@ -1,17 +1,30 @@
+from django.core.files import images
+from django.db.migrations import serializer
 from django.shortcuts import render
-
+from django.db import transaction
 # Create your views here.
+from PIL import Image, UnidentifiedImageError
 from django.db.models import Count
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
-
+from rest_framework.exceptions import ValidationError
+from datetime import datetime, timezone as dt_timezone
+from rest_framework_simplejwt.tokens import RefreshToken
+from rest_framework_simplejwt.exceptions import TokenError
+from accounts.models import RevokedAccessToken
 from rest_framework import generics
 from rest_framework.permissions import IsAuthenticated, IsAdminUser
 
-from .models import Grievance, StaffProfile,Feedback,Notification
+from .models import (
+    Grievance,
+    GrievanceImage,
+    StaffProfile,
+    Feedback,
+    Notification
+)
 from .serializers import (GrievanceSerializer,
-    GrievanceAssignmentSerializer)
+    GrievanceAssignmentSerializer,GrievanceImageSerializer)
 from rest_framework.filters import SearchFilter
 from .serializers import StaffCreateSerializer
 from .serializers import StaffProfileSerializer
@@ -22,14 +35,15 @@ from ai_engine.classifier import classify_grievance
 from ai_engine.priority import predict_priority
 from ai_engine.duplicate_detector import find_duplicate_grievance
 from ai_engine.summarizer import summarize_grievance
-from ai_engine.rag.answer_generator import generate_answer
+from ai_engine.rag.generator import generate_answer
 from ai_engine.department import recommend_department
-
+from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 
 class GrievanceCreateView(generics.CreateAPIView):
     queryset = Grievance.objects.all()
     serializer_class = GrievanceSerializer
     permission_classes = [IsAuthenticated]
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
@@ -48,8 +62,37 @@ class GrievanceCreateView(generics.CreateAPIView):
             headers=headers
         )
 
+
+    @transaction.atomic
     def perform_create(self, serializer):
         description = serializer.validated_data.get("description", "")
+
+        # Get uploaded images
+        images = self.request.FILES.getlist("images")
+
+        # Validate image count
+        if len(images) > 5:
+            raise ValidationError({
+                "images": "You can upload a maximum of 5 images."
+            })
+
+        # Validate individual image size (5 MB maximum)
+        # Validate image size and actual image content
+        for image in images:
+            if image.size > 5 * 1024 * 1024:
+                raise ValidationError({
+                "images": f"{image.name} exceeds the 5 MB limit."
+            })
+
+            try:
+                img = Image.open(image)
+                img.verify()
+                image.seek(0)
+
+            except (UnidentifiedImageError, OSError, ValueError):
+                raise ValidationError({
+                    "images": f"{image.name} is not a valid image."
+        })
 
         # AI category prediction
         category_result = classify_grievance(description)
@@ -61,10 +104,49 @@ class GrievanceCreateView(generics.CreateAPIView):
         # Generate grievance summary
         summary = summarize_grievance(description)
 
+        # Recommend department
         recommended_department = recommend_department(
-    description,
-    predicted_category
-)
+            description,
+            predicted_category
+        )
+
+        # Save grievance
+        grievance = serializer.save(
+            student=self.request.user,
+            category=predicted_category,
+            priority=predicted_priority,
+            summary=summary,
+            recommended_department=recommended_department
+        )
+
+        # Save uploaded images
+        for image in images:
+            GrievanceImage.objects.create(
+                grievance=grievance,
+                image=image
+            )
+
+        # Check for similar existing grievances
+        existing_grievances = list(
+            Grievance.objects.exclude(id=grievance.id)
+        )
+
+        self.duplicate_result = find_duplicate_grievance(
+            description,
+            existing_grievances
+        )
+
+        # Submission notification
+        Notification.objects.create(
+            user=self.request.user,
+            grievance=grievance,
+            notification_type='submitted',
+            message=(
+                f"Your grievance '{grievance.title}' "
+                "has been submitted successfully."
+            )
+        )
+
 
 
         # Save grievance
@@ -393,3 +475,59 @@ class CampusChatbotView(APIView):
             "answer": result["answer"],
             "sources": result["sources"]
         })
+
+class LogoutView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @transaction.atomic
+    def post(self, request):
+        refresh_token = request.data.get("refresh")
+
+        if not refresh_token:
+            return Response(
+                {"error": "Refresh token is required."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        try:
+            refresh = RefreshToken(refresh_token)
+
+            if str(refresh.get("user_id")) != str(request.user.id):
+                return Response(
+                    {"error": "Refresh token does not belong to this user."},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            access_token = request.auth
+            jti = access_token.get("jti")
+            exp = access_token.get("exp")
+
+            if not jti or not exp:
+                return Response(
+                    {"error": "Invalid access token."},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            RevokedAccessToken.objects.get_or_create(
+                jti=jti,
+                defaults={
+                    "user": request.user,
+                    "expires_at": datetime.fromtimestamp(
+                        int(exp),
+                        tz=dt_timezone.utc
+                    )
+                }
+            )
+
+            refresh.blacklist()
+
+            return Response(
+                {"message": "Logout successful. Tokens revoked."},
+                status=status.HTTP_200_OK
+            )
+
+        except TokenError:
+            return Response(
+                {"error": "Invalid or expired refresh token."},
+                status=status.HTTP_400_BAD_REQUEST
+            )

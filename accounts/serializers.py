@@ -13,10 +13,26 @@ class RegisterSerializer(serializers.ModelSerializer):
         min_length=8
     )
 
-    college = serializers.CharField(max_length=200)
-    course = serializers.CharField(max_length=100)
-    department = serializers.CharField(max_length=100)
-    year = serializers.IntegerField(min_value=1)
+    college = serializers.CharField(
+    max_length=200,
+    write_only=True
+    )
+
+    course = serializers.CharField(
+    max_length=100,
+    write_only=True
+    )
+
+    department = serializers.CharField(
+    max_length=100,
+    write_only=True
+    )
+
+    year = serializers.IntegerField(
+    min_value=1,
+    max_value=4,
+    write_only=True
+    )
 
     class Meta:
         model = User

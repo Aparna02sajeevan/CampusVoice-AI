@@ -1,1 +1,18 @@
-DJANGO_SECRET_KEY='django-insecure-wpww3whcb6@qs484w^q)()xi(d^tk$67)8^uu&(6kpw8@yd!y%'
+
+MESS POLICY
+
+Students must follow the rules and regulations established by the college mess administration.
+
+Students should maintain cleanliness and hygiene in the dining area.
+
+Food quality, food quantity and mess hygiene issues should be reported through the grievance system.
+
+Students can submit complaints regarding drinking water, food quality, meal timings and dining facilities.
+
+The mess administration is responsible for reviewing mess-related complaints and taking appropriate action.
+
+Students should avoid food wastage and follow the mess schedule.
+
+Students should treat mess staff and other students respectfully.
+
+The administration should maintain proper food safety and cleanliness standards.

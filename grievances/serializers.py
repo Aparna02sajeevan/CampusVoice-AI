@@ -1,13 +1,36 @@
-
-from rest_framework import serializers
-from .models import Grievance
-from django.contrib.auth.models import User
 from django.db import transaction
-from .models import Grievance, StaffProfile, Feedback
-from .models import Notification
+from rest_framework import serializers
+from django.contrib.auth.models import User
+from .models import (
+    Grievance,
+    GrievanceImage,
+    StaffProfile,
+    Feedback,
+    Notification
+)
+
+
+class GrievanceImageSerializer(serializers.ModelSerializer):
+
+    class Meta:
+        model = GrievanceImage
+        fields = [
+            'id',
+            'image',
+            'uploaded_at'
+        ]
+        read_only_fields = [
+            'id',
+            'uploaded_at'
+        ]
+
 
 
 class GrievanceSerializer(serializers.ModelSerializer):
+    images = GrievanceImageSerializer(
+    many=True,
+    read_only=True
+)
 
     class Meta:
         model = Grievance
@@ -16,6 +39,7 @@ class GrievanceSerializer(serializers.ModelSerializer):
             'id',
             'title',
             'description',
+            'images',
             'summary',
             'category',
             'priority',
@@ -34,9 +58,6 @@ class GrievanceSerializer(serializers.ModelSerializer):
             'updated_at'
         ]
 
-
-
-from .models import Grievance, StaffProfile
 
 
 class StaffProfileSerializer(serializers.ModelSerializer):
